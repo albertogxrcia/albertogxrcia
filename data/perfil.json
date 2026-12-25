@@ -1,69 +1,76 @@
 {
   "nombre": "Alberto García Lara",
-  "titular": "Software Engineer. Producto en producción, de punta a punta.",
-  "pastillas": [
-    "Tres productos en producción",
-    "NTT Data · Snowflake y dbt",
-    "Granada, en remoto"
-  ],
-  "productos": [
-    {
-      "id": "sofia-care",
-      "nombre": "Sofia Care",
-      "bajada": "CRM clínico y asistente de WhatsApp. En producción desde julio de 2026 en un hospital privado de Santa Fe, Argentina.",
-      "stack": ["Next.js 16", "React 19", "TypeScript", "Supabase", "PostgreSQL con RLS", "WhatsApp Cloud API", "Gemini", "Redis", "Vercel"],
-      "metricas": [
-        { "valor": "22", "etiqueta": "tablas aisladas por clínica" },
-        { "valor": "20", "prefijo": "+", "etiqueta": "procedimientos idempotentes" },
-        { "valor": "15", "etiqueta": "sanitarios lo usan a diario" }
-      ],
-      "remate": "Agenda, cancela y reprograma turnos 24/7 en lenguaje natural, con la lógica de obras sociales argentinas."
-    },
-    {
-      "id": "panel-metricas",
-      "nombre": "Panel de métricas comerciales",
-      "bajada": "Producto multi-cliente para infoproductores, sobre una sola base con aislamiento por RLS. Responsable de producto.",
-      "stack": ["Vite", "React", "Recharts", "Supabase", "PostgreSQL", "API de GoHighLevel", "Vercel"],
-      "metricas": [
-        { "valor": "7", "etiqueta": "pantallas de cliente" },
-        { "valor": "7", "etiqueta": "sincronizaciones programadas" },
-        { "valor": "1", "etiqueta": "base para todos los clientes" }
-      ],
-      "remate": "Integración continua que levanta todas las migraciones en limpio y las verifica contra un doble de la API del CRM."
-    },
-    {
-      "id": "anonimizador",
-      "nombre": "Anonimizador de expedientes",
-      "bajada": "Aplicación de escritorio para un despacho de litigación tributaria. Funciona entera en el ordenador del despacho.",
-      "stack": ["Python", "PyMuPDF", "spaCy", "Tesseract OCR", "customtkinter", "PyInstaller", "pytest"],
-      "metricas": [
-        { "valor": "1.289", "etiqueta": "pruebas automáticas en verde" },
-        { "valor": "147", "sufijo": " %", "etiqueta": "más detecciones con OCR" },
-        { "valor": "1.315", "etiqueta": "archivos del expediente real" }
-      ],
-      "remate": "Ningún documento llega a una IA sin salir anonimizado o marcado como pendiente de revisar."
-    }
-  ],
-  "decision": {
-    "titulo": "De tres agentes que inventaban a una máquina de estados",
-    "antes": {
-      "titulo": "Antes",
-      "elementos": ["Agente ReAct", "Agente ReAct", "Agente ReAct"],
-      "nota": "Inventaban datos y decían haber escalado a un humano sin hacerlo."
-    },
-    "ahora": {
-      "titulo": "Ahora",
-      "estados": ["mensaje", "intención", "consulta", "acción", "respuesta"],
-      "refuerzo": "Una prueba de regresión en SQL por cada regla de negocio.",
-      "nota": "El modelo entiende y redacta. No afirma nada que no esté en la base."
+  "oficio": "Ingeniero de software en Granada.",
+  "titular": ["Hago software que", "usan negocios cada día"],
+  "enMarcha": "8.618 citas en la agenda del hospital desde julio",
+  "crmMedico": {
+    "numero": "01 / 03",
+    "titulo": ["CRM médico"],
+    "texto": "Un hospital privado de Santa Fe (Argentina) llevaba las citas con una libreta y un Excel. Hoy todo el equipo trabaja con este programa.",
+    "cifra": "8.618",
+    "cifraTexto": "citas en la agenda desde julio de 2026",
+    "ventana": "Clínica de demostración",
+    "chat": [
+      { "de": "paciente", "t": "Hola, quería sacar un turno para una ecografía" },
+      { "de": "sofia", "t": "¡Hola! Con gusto la ayudo. ¿Para qué estudio y con qué obra social cuenta?" },
+      { "de": "paciente", "t": "Ecografía abdominal, tengo OSDE" },
+      { "de": "sofia", "t": "El jueves tengo las 09:30, las 11:00 y las 16:30. ¿Cuál prefiere?" },
+      { "de": "paciente", "t": "11 está bien" },
+      { "de": "sofia", "t": "¡Turno confirmado!" }
+    ]
+  },
+  "porDentro": {
+    "titulo": "Lo que pasa por dentro",
+    "nodos": [
+      { "icono": "whatsapp", "t": "WhatsApp", "d": "entra el mensaje" },
+      { "icono": "gemini", "t": "IA", "d": "entiende qué pide" },
+      { "icono": "typescript", "t": "Código", "d": "aplica las reglas" },
+      { "icono": "supabase", "t": "Agenda", "d": "guarda el turno" }
+    ],
+    "pasos": [
+      { "paciente": "Ecografía abdominal, tengo OSDE", "ia": "Estudio: ecografía abdominal. Obra social: OSDE.", "codigo": "OSDE pide orden médica y no hay copago." },
+      { "paciente": "esta semana el jueves si se puede", "ia": "Fecha: el jueves de esta semana.", "codigo": "Hay tres huecos libres: 09:30, 11:00 y 16:30." },
+      { "paciente": "11 está bien", "ia": "Elige las 11:00.", "codigo": "Reserva el jueves a las 11:00 y pide confirmación." }
+    ]
+  },
+  "crmIa": {
+    "numero": "02 / 03",
+    "titulo": ["CRM con IA para", "formadores online"],
+    "texto": "Quien vende cursos por llamada tiene los datos en cinco sitios. Aquí ve en uno solo qué anuncio le trae ventas, quién las cierra y qué falta por cobrar.",
+    "cifra": "20",
+    "cifraTexto": "personas con acceso, en dos equipos de venta",
+    "ventana": "Northpeak Academy",
+    "pantallas": [
+      { "t": "Resumen", "captura": "panel-resumen" },
+      { "t": "Quién vende", "captura": "panel-closers" },
+      { "t": "Por cobrar", "captura": "panel-cobros" }
+    ]
+  },
+  "anonimizador": {
+    "numero": "03 / 03",
+    "titulo": ["Anonimizador", "de documentos", "jurídicos"],
+    "texto": "Un despacho de litigación tributaria quería usar IA con sus expedientes sin que saliera un solo dato.",
+    "cifra": "1.315",
+    "cifraTexto": "archivos de un expediente real en la prueba",
+    "nota": ["Nada sale del", "ordenador del", "despacho"],
+    "ventana": "Anonimizador",
+    "documento": {
+      "juzgado": ["Juzgado de lo Contencioso-Administrativo", "n.º 3 de Valencia"],
+      "procedimiento": "Procedimiento abreviado 412/2026",
+      "parrafos": [
+        ["D. ", { "k": "NOMBRE", "t": "Andrés Molina Ruiz" }, ", mayor de edad, con DNI ", { "k": "DNI", "t": "48392115K" }, " y domicilio en ", { "k": "DIRECCIÓN", "t": "calle Sorní 14, Valencia" }, ", ante el Juzgado comparece y dice:"],
+        ["Primero. Que la Agencia Tributaria notificó la liquidación provisional del IRPF de 2023, con cargo en la cuenta ", { "k": "CUENTA", "t": "ES00 1234 5678 9012" }, ", sin atender a las alegaciones."],
+        ["Segundo. Que D.ª ", { "k": "NOMBRE", "t": "Carmen Ruiz Ortega" }, ", con DNI ", { "k": "DNI", "t": "20573318M" }, ", no fue parte en el procedimiento."],
+        ["En Valencia, a 2 de noviembre de 2026. Firmado digitalmente por ", { "k": "FIRMA", "t": "Elena Vidal Soler" }]
+      ]
     }
   },
-  "stack": [
-    { "familia": "Lenguajes", "items": ["TypeScript", "JavaScript", "SQL", "Python", "Java", "C/C++"] },
-    { "familia": "Frontend", "items": ["Next.js", "React", "Vite", "Tailwind CSS", "Recharts"] },
-    { "familia": "Backend y datos", "items": ["PostgreSQL", "Supabase", "Node.js", "Redis", "Snowflake", "dbt"] },
-    { "familia": "IA", "items": ["Google Gemini", "OpenAI", "spaCy", "MCP"] },
-    { "familia": "Integraciones", "items": ["n8n", "GoHighLevel", "WhatsApp Cloud API", "Meta"] },
-    { "familia": "Infraestructura", "items": ["Docker", "Vercel", "Cloudflare Pages", "servidor Ubuntu propio", "Git"] }
-  ]
+  "propios": [
+    { "icono": "headphones", "t": "Skool en segundo plano", "d": "Quería escuchar las clases como si fueran Spotify, con el móvil bloqueado. Es una app de Android con los controles en la pantalla de bloqueo y en los auriculares. La sigo usando." },
+    { "icono": "pc", "t": "Mi servidor de agentes de IA, 24/7", "d": "Un servidor Ubuntu en casa que lee mis mensajes de trabajo cuatro veces al día, transcribe los audios y me deja las respuestas preparadas. Desde el móvil mando agentes a programar." },
+    { "icono": "focus", "t": "Una app para concentrarme", "d": "Bloquea en mi Android las apps y las webs que me distraen." },
+    { "icono": "heart", "t": "AuraHealth, mi trabajo de fin de grado", "d": "Un asistente de salud con el modelo de IA dentro del teléfono, para que los datos no salgan de él. El primer prototipo entendió qué se le pedía en 30 de 30 frases." },
+    { "icono": "trophy", "t": "Tercer puesto en el Hackathon de Telefónica", "d": "Coordiné el equipo de una app que comparaba precios y nutrición entre supermercados." }
+  ],
+  "stack": ["typescript", "nextjs", "react", "supabase", "postgresql", "python", "gemini", "claude", "mcp", "n8n", "whatsapp", "docker", "redis", "snowflake", "vercel", "cloudflare", "tailwind", "git"]
 }

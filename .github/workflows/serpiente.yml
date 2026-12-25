@@ -19,8 +19,8 @@ jobs:
         with:
           github_user_name: ${{ github.repository_owner }}
           outputs: |
-            dist/serpiente.svg?color_snake=#4a6fa5&color_dots=#eef3fb,#c3dcfb,#8ec5fc,#5f93d6,#2f5b96
-            dist/serpiente-oscura.svg?color_snake=#8ec5fc&color_dots=#1c1c33,#2f4a73,#4a6fa5,#6fa3e0,#8ec5fc
+            dist/serpiente.svg?color_snake=#0e1012&color_dots=#ebedf0,#b6f2d6,#6fe3b0,#2fbf80,#178a59
+            dist/serpiente-oscura.svg?color_snake=#ffe14d&color_dots=#16181b,#174a36,#1f7a56,#2fb37c,#3ddc97
 
       - name: empujar a la rama output
         uses: crazy-max/ghaction-github-pages@v3.1.0

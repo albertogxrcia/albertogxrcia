@@ -1,449 +1,444 @@
 #!/usr/bin/env node
-// Genera los SVG animados del perfil a partir de data/perfil.json.
-// Sin dependencias: node tools/build-svg.mjs [--sin-fuente] [--comprobar]
-import { readFileSync, writeFileSync } from 'node:fs'
+// Genera los SVG animados del perfil a partir de data/perfil.json, con el diseño de albertolara.dev.
+// Sin dependencias: node tools/build-svg.mjs [--comprobar]
+// Cada pieza sale dos veces: assets/ (1000 de ancho) y assets/movil/ (440), que el README elige con <picture>.
+// La base de cada dibujo es su estado final: quien no anime, o pida menos movimiento, lo ve completo.
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const raiz = join(dirname(fileURLToPath(import.meta.url)), '..')
-const datos = JSON.parse(readFileSync(join(raiz, 'data/perfil.json'), 'utf8'))
-const fuente = readFileSync(join(raiz, 'tools/fuentes/inter.b64'), 'utf8').trim()
-const CON_FUENTE = !process.argv.includes('--sin-fuente')
+const leer = (r) => readFileSync(join(raiz, r), 'utf8')
+const D = JSON.parse(leer('data/perfil.json'))
+const M = { ...JSON.parse(leer('tools/fuentes/metricas.json')), serif: JSON.parse(leer('tools/fuentes/georgia.json')) }
+const ICO = JSON.parse(leer('tools/iconos.json'))
+const RETRATO = JSON.parse(leer('tools/retrato.json'))
 const COMPROBAR = process.argv.includes('--comprobar')
+const captura = (n) => `data:image/webp;base64,${readFileSync(join(raiz, `tools/capturas/${n}.webp`)).toString('base64')}`
 
+// Los colores de la web (app/(home)/v2.css)
 const C = {
-  fondo: '#1a1a2e',
-  tarjeta: '#1c1c33',
-  tarjeta2: '#23233d',
-  borde: 'rgba(142,197,252,0.20)',
-  acento: '#8ec5fc',
-  acento2: '#4a6fa5',
-  blanco: '#ffffff',
-  suave: '#c7cedb',
-  apagado: '#8a93a3',
-  aviso: '#f0a08a'
+  sala: '#08090a', e1: '#0e1012', e2: '#16181b', e3: '#202327', papel: '#edeff2', ceniza: '#969ba3', ceniza2: '#7b8189',
+  hoja: '#efebe3', tinta: '#0e1012', linea: 'rgba(255,255,255,.1)', amarillo: '#ffe14d', verde: '#3ddc97', azul: '#5b8cff'
+}
+const FUENTES = {
+  inter: { css: "'Inter',system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif", cara: 'Inter', rango: '400 700' },
+  mono: { css: "'Geist Mono',ui-monospace,Menlo,Consolas,monospace", cara: 'Geist Mono', rango: '400' },
+  mano: { css: "'Caveat',cursive", cara: 'Caveat', rango: '600' },
+  serif: { css: "Georgia,'Times New Roman',serif" }
 }
 
-const PILA = "'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+const n = (v) => +v.toFixed(1)
 
-const esc = (s) => String(s)
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
-
-// Estimador de ancho: evita depender de metricas reales de la fuente.
-function ancho (txt, size, peso = 400) {
+// Ancho real de un texto con las medidas de cada letra
+function ancho (txt, size, { peso = 400, f = 'inter', ls = 0 } = {}) {
+  const tabla = M[f][peso] ?? Object.values(M[f])[0]
   let u = 0
-  for (const ch of txt) {
-    if (' .,:;\'!|'.includes(ch)) u += 0.30
-    else if ('ijltfrI('.includes(ch)) u += 0.35
-    else if ('mwMW@'.includes(ch)) u += 0.88
-    else if (ch >= '0' && ch <= '9') u += 0.60
-    else if (ch === ch.toUpperCase() && ch !== ch.toLowerCase()) u += 0.68
-    else u += 0.545
-  }
-  return u * size * (1 + (peso - 400) * 0.00014)
+  for (const ch of txt) u += (tabla[ch] ?? 0.6) * size + ls
+  return u
 }
-
-function envolver (texto, anchoMax, size, peso = 400) {
-  const palabras = texto.split(' ')
+function envolver (txt, max, size, o = {}) {
   const lineas = []
   let linea = ''
-  for (const p of palabras) {
-    const prueba = linea ? linea + ' ' + p : p
-    if (ancho(prueba, size, peso) > anchoMax && linea) { lineas.push(linea); linea = p } else linea = prueba
+  for (const p of txt.split(' ')) {
+    const prueba = linea ? `${linea} ${p}` : p
+    if (linea && ancho(prueba, size, o) > max) { lineas.push(linea); linea = p } else linea = prueba
   }
-  if (linea) lineas.push(linea)
-  return lineas
+  return [...lineas, linea]
+}
+function texto (x, y, txt, size, { peso = 400, f = 'inter', color = C.papel, ls = 0, ancla, extra = '' } = {}) {
+  return `<text x="${n(x)}" y="${n(y)}" font-size="${size}"${peso !== 400 ? ` font-weight="${peso}"` : ''}${f !== 'inter' ? ` class="${f}"` : ''} fill="${color}"${ls ? ` letter-spacing="${n(ls)}"` : ''}${ancla ? ` text-anchor="${ancla}"` : ''}${extra}>${esc(txt)}</text>`
+}
+const parrafo = (x, y, lineas, size, alto, o) => lineas.map((l, i) => texto(x, y + i * alto, l, size, o)).join('')
+const entra = (svg, s) => `<g class="ent" style="animation-delay:${s}s">${svg}</g>`
+const marca = (id, x, y, lado) => {
+  const m = ICO.marca[id]
+  return `<path transform="translate(${n(x)} ${n(y)}) scale(${n(lado) / 24})" fill="${m.c === '#000000' ? C.papel : m.c}" d="${m.p}"/>`
 }
 
-function doc ({ w, h, titulo, desc, estilos, cuerpo }) {
-  const face = CON_FUENTE
-    ? `@font-face{font-family:'Inter';font-style:normal;font-weight:100 900;font-display:block;src:url("data:font/woff2;base64,${fuente}") format('woff2')}`
-    : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="titulo descripcion">
-<title id="titulo">${esc(titulo)}</title>
-<desc id="descripcion">${esc(desc)}</desc>
+function doc ({ w, h, titulo, desc, defs = '', css = '', cuerpo, fuentes = ['inter'], radio = 20 }) {
+  const caras = fuentes.filter(k => FUENTES[k].cara).map(k =>
+    `@font-face{font-family:'${FUENTES[k].cara}';font-weight:${FUENTES[k].rango};src:url("data:font/woff2;base64,${leer(`tools/fuentes/${k}.b64`).trim()}") format('woff2')}`).join('\n')
+  const clases = fuentes.filter(k => k !== 'inter').map(k => `.${k}{font-family:${FUENTES[k].css}}`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-labelledby="t d">
+<title id="t">${esc(titulo)}</title>
+<desc id="d">${esc(desc)}</desc>
 <style>
-${face}
-text{font-family:${PILA};dominant-baseline:auto}
-.ent{animation:ent .62s cubic-bezier(.22,.7,.3,1) both}
-@keyframes ent{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
-@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important}}
-${estilos}
+${caras}
+text{font-family:${FUENTES.inter.css};white-space:pre}${clases}
+.ent{animation:ent .8s cubic-bezier(.23,1,.32,1) both}
+@keyframes ent{from{opacity:0;transform:translateY(14px)}}
+${css}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
 </style>
+<defs><clipPath id="marco"><rect width="${w}" height="${h}" rx="${radio}"/></clipPath>
+<pattern id="rejilla" width="88" height="88" patternUnits="userSpaceOnUse"><path d="M88 0H0V88" fill="none" stroke="#fff" stroke-opacity=".045"/></pattern>${defs}</defs>
+<g clip-path="url(#marco)"><rect width="${w}" height="${h}" fill="${C.sala}"/>
 ${cuerpo}
+</g>
+<rect x=".5" y=".5" width="${w - 1}" height="${h - 1}" rx="${radio}" fill="none" stroke="#fff" stroke-opacity=".12"/>
 </svg>
 `
 }
+const luz = (color, cx, cy, r) => ({
+  defs: `<radialGradient id="luz"><stop stop-color="${color}" stop-opacity=".2"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient>`,
+  svg: `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#luz)"/>`
+})
 
-function chip (x, y, texto, { size = 13, alto = 28, pad = 12, color = C.suave, delay = 0, clase = 'ent' } = {}) {
-  const w = Math.round(ancho(texto, size, 500) + pad * 2)
-  const svg = `<g class="${clase}" style="animation-delay:${delay}s">` +
-    `<rect x="${x}" y="${y}" width="${w}" height="${alto}" rx="${Math.round(alto / 3.2)}" fill="rgba(142,197,252,0.07)" stroke="rgba(142,197,252,0.22)"/>` +
-    `<text x="${x + pad}" y="${y + alto / 2 + size * 0.36}" font-size="${size}" font-weight="500" fill="${color}">${esc(texto)}</text>` +
-    '</g>'
-  return { svg, w }
+/* ---------------------------------------------------------------- portada */
+// El retrato de puntos de la web: cada fila respira, y los colores se cruzan despacio
+function retrato (x0, y0, alto) {
+  const { paso, filas } = RETRATO
+  const e = alto / (filas.length * paso)
+  const p = paso * e
+  const cuerpo = filas.map((fila, j) => {
+    const niveles = {}
+    for (const [i, nivel] of fila) (niveles[nivel] ??= []).push(i)
+    const trazos = Object.entries(niveles).map(([nivel, xs]) =>
+      `<path stroke-width="${n(p * 1.04 * nivel / 9)}" d="${xs.map(i => `M${n(x0 + (i + .5) * p)} ${n(y0 + (j + .5) * p)}h0`).join('')}"/>`).join('')
+    return trazos && `<g class="fila" style="animation-delay:-${n(j * .16)}s">${trazos}</g>`
+  }).join('')
+  const grad = (id, a, b, c) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n(x0)}" y1="${n(y0)}" x2="${n(x0 + alto * .25)}" y2="${n(y0 + alto)}"><stop offset=".2" stop-color="${a}"/><stop offset=".56" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`
+  return {
+    defs: `<g id="cara" fill="none" stroke-linecap="round">${cuerpo}</g>` + grad('g1', C.amarillo, C.verde, C.azul) + grad('g2', C.verde, C.azul, C.azul),
+    svg: `<g class="aparece"><use href="#cara" stroke="url(#g1)"/><use href="#cara" stroke="url(#g2)" class="cruza" opacity="0"/></g>`,
+    css: `.fila{animation:fila 5.5s ease-in-out infinite}@keyframes fila{0%,100%{transform:translateX(-1.6px)}50%{transform:translateX(1.6px)}}
+.aparece{animation:aparece 1.6s ease-out .2s both}@keyframes aparece{from{opacity:0}}
+.cruza{animation:cruza 12s ease-in-out infinite}@keyframes cruza{0%,100%{opacity:0}50%{opacity:.55}}`
+  }
 }
 
-function filaChips (items, x0, y0, anchoMax, opts = {}) {
-  const gap = opts.gap ?? 8
-  const alto = opts.alto ?? 28
-  let x = x0
-  let y = y0
+// Titular que sube palabra a palabra, con el punto amarillo al final
+function titular (x, y, lineas, size, alto) {
+  const o = { peso: 700, ls: -size * .045 }
   let i = 0
-  let piezas = ''
-  for (const it of items) {
-    const { svg, w } = chip(x, y, it, { ...opts, delay: (opts.delay0 ?? 0.35) + i * 0.05 })
-    if (x + w > x0 + anchoMax && x > x0) { x = x0; y += alto + gap; }
-    const recolocado = chip(x, y, it, { ...opts, delay: (opts.delay0 ?? 0.35) + i * 0.05 })
-    piezas += recolocado.svg
-    x += recolocado.w + gap
-    i++
-  }
-  return { svg: piezas, alto: y + alto - y0 }
+  let defs = ''
+  const svg = lineas.map((linea, j) => {
+    const base = y + j * alto
+    defs += `<clipPath id="l${j}"><rect x="${x - 8}" y="${n(base - size * .95)}" width="1000" height="${n(size * 1.22)}"/></clipPath>`
+    let cx = x
+    const palabras = linea.split(' ').map((p) => {
+      const s = `<g class="sube" style="animation-delay:${n(.15 + i++ * .07 + .001)}s">${texto(cx, base, p, size, o)}</g>`
+      cx += ancho(`${p} `, size, o)
+      return s
+    }).join('')
+    const punto = j === lineas.length - 1 ? `<g class="sube" style="animation-delay:.8s">${texto(cx - ancho(' ', size, o), base, '.', size, { ...o, color: C.amarillo })}</g>` : ''
+    return `<g clip-path="url(#l${j})">${palabras}${punto}</g>`
+  }).join('')
+  return { svg, defs, css: `.sube{animation:sube 1.1s cubic-bezier(.16,1,.3,1) both}@keyframes sube{from{transform:translateY(${n(size * 1.25)}px)}}` }
 }
-
-// Contador tipo odometro: cada digito sube por una columna recortada.
-function odometro (x, baseY, valor, { size = 34, id = 'n', delay = 0.5, color = C.acento } = {}) {
-  const H = Math.round(size * 1.5)
-  const ventanaY = +(baseY - size * 0.80).toFixed(1)
-  const ventanaH = +(size * 1.04).toFixed(1)
-  let cursor = x
-  let cuerpo = ''
-  let estilos = ''
-  let n = 0
-  for (const ch of valor) {
-    if (ch >= '0' && ch <= '9') {
-      const wd = Math.round(size * 0.62)
-      const d = Number(ch)
-      const ide = `${id}-${n}`
-      const desp = (10 + d) * H
-      let col = ''
-      for (let k = 0; k < 20; k++) {
-        col += `<text x="${cursor + wd / 2}" y="${baseY + (k - (10 + d)) * H}" text-anchor="middle" font-size="${size}" font-weight="800" fill="${color}">${k % 10}</text>`
-      }
-      cuerpo += `<clipPath id="v-${ide}"><rect x="${cursor}" y="${ventanaY}" width="${wd}" height="${ventanaH}"/></clipPath>` +
-        `<g clip-path="url(#v-${ide})"><g class="odo-${ide}">${col}</g></g>`
-      estilos += `.odo-${ide}{animation:k-${ide} 1.45s cubic-bezier(.16,.84,.26,1) both;animation-delay:${(delay + n * 0.08).toFixed(2)}s}` +
-        `@keyframes k-${ide}{from{transform:translateY(${desp}px)}to{transform:translateY(0)}}`
-      cursor += wd
-      n++
-    } else {
-      const wd = ch === '.' ? size * 0.30 : ch === ' ' ? size * 0.26 : size * 0.78
-      cuerpo += `<text x="${+cursor.toFixed(1)}" y="${baseY}" font-size="${size}" font-weight="800" fill="${color}" class="ent" style="animation-delay:${delay}s">${esc(ch)}</text>`
-      cursor += wd
-    }
-  }
-  return { svg: cuerpo, estilos, ancho: cursor - x }
+const PUNTO = `.vivo{animation:vivo 2.4s ease-in-out infinite}@keyframes vivo{0%,100%{opacity:1}50%{opacity:.35}}`
+function pastilla (x, y, txt, size, alto) {
+  const w = ancho(txt, size, { peso: 500 }) + alto * 1.3
+  return `<rect x="${x}" y="${y}" width="${n(w)}" height="${alto}" rx="${alto / 2}" fill="${C.e1}" stroke="#fff" stroke-opacity=".14"/><circle class="vivo" cx="${n(x + alto * .48)}" cy="${y + alto / 2}" r="4" fill="${C.verde}"/>${texto(x + alto * .8, y + alto / 2 + size * .36, txt, size, { peso: 500 })}`
 }
-
-/* ---------------------------------------------------------------- hero */
-function hero () {
-  const w = 1000, h = 300
-  const nombre = datos.nombre.toUpperCase().split(' ')
-  const linea1 = nombre[0]
-  const linea2 = nombre.slice(1).join(' ')
-  const tamNombre = 62
-  const subSize = 19
-  const subW = Math.round(ancho(datos.titular, subSize, 500))
-  const x0 = 62
-
-  let barras = ''
-  for (let i = 0; i < 16; i++) {
-    const alturas = [34, 58, 26, 72, 44, 88, 30, 64, 40, 96, 52, 36, 78, 28, 60, 42]
-    const a = alturas[i]
-    barras += `<rect class="onda" x="${744 + i * 15}" y="${196 - a}" width="5" height="${a}" rx="2.5" fill="url(#gBarra)" style="animation-delay:-${(i * 0.21).toFixed(2)}s"/>`
-  }
-
-  let pastillas = ''
-  let px = x0
-  datos.pastillas.forEach((p, i) => {
-    const c = chip(px, 246, p, { size: 13, alto: 30, pad: 14, color: C.suave, delay: 2.6 + i * 0.12 })
-    pastillas += c.svg
-    px += c.w + 10
+function portada (movil) {
+  const w = movil ? 440 : 1000, h = movil ? 560 : 520, x = movil ? 26 : 48
+  const cara = movil ? retrato(92, 128, 330) : retrato(548, 42, 478)
+  const tit = movil ? titular(x, 480, D.titular, 36, 41) : titular(x, 398, D.titular, 74, 74)
+  const nombre = D.nombre + '.'
+  const cab = movil
+    ? texto(x, 48, nombre, 20, { peso: 600 }) + texto(x, 75, D.oficio, 18, { color: C.ceniza })
+    : texto(x, 72, nombre, 23, { peso: 600, ls: -.4 }) + texto(x, 102, D.oficio, 23, { color: C.ceniza, ls: -.4 })
+  const vivo = movil ? pastilla(x, 92, D.enMarcha, 14, 34) : pastilla(x, 126, D.enMarcha, 16.5, 40)
+  const velo = movil ? '<rect y="330" width="440" height="230" fill="url(#velo)"/>' : ''
+  return doc({
+    w, h, titulo: `${D.nombre}. ${D.oficio}`, desc: `${D.titular.join(' ')}. ${D.enMarcha}.`,
+    defs: cara.defs + tit.defs + `<linearGradient id="velo" x2="0" y2="1"><stop stop-color="${C.sala}" stop-opacity="0"/><stop offset=".5" stop-color="${C.sala}" stop-opacity=".92"/></linearGradient>`,
+    css: cara.css + tit.css + PUNTO,
+    cuerpo: `<rect width="${w}" height="${h}" fill="url(#rejilla)"/>${cara.svg}${velo}${entra(cab, .1)}${entra(vivo, .25)}${tit.svg}`
   })
-
-  const cuerpo = `
-<defs>
-  <clipPath id="marco"><rect x="0" y="0" width="${w}" height="${h}" rx="18"/></clipPath>
-  <pattern id="rejilla" width="28" height="28" patternUnits="userSpaceOnUse">
-    <path d="M28 0H0V28" fill="none" stroke="rgba(142,197,252,0.055)" stroke-width="1"/>
-  </pattern>
-  <radialGradient id="resplandor" cx="50%" cy="50%" r="50%">
-    <stop offset="0%" stop-color="#4a6fa5" stop-opacity="0.55"/>
-    <stop offset="100%" stop-color="#4a6fa5" stop-opacity="0"/>
-  </radialGradient>
-  <linearGradient id="barrido" x1="0" y1="0" x2="1" y2="0">
-    <stop offset="0%" stop-color="#8ec5fc" stop-opacity="0"/>
-    <stop offset="50%" stop-color="#8ec5fc" stop-opacity="0.13"/>
-    <stop offset="100%" stop-color="#8ec5fc" stop-opacity="0"/>
-  </linearGradient>
-  <linearGradient id="gBarra" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0%" stop-color="#8ec5fc" stop-opacity="0.55"/>
-    <stop offset="100%" stop-color="#8ec5fc" stop-opacity="0.06"/>
-  </linearGradient>
-  <linearGradient id="gTira" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0%" stop-color="#8ec5fc"/>
-    <stop offset="100%" stop-color="#4a6fa5"/>
-  </linearGradient>
-  <clipPath id="escribe"><rect x="${x0}" y="196" width="${subW + 4}" height="30">
-    <animate attributeName="width" values="0;0;${subW + 4}" keyTimes="0;0.26;1" dur="2.85s" begin="0s" fill="freeze"/>
-  </rect></clipPath>
-</defs>
-<g clip-path="url(#marco)">
-  <rect x="0" y="0" width="${w}" height="${h}" fill="${C.fondo}"/>
-  <rect x="0" y="0" width="${w}" height="${h}" fill="url(#rejilla)"/>
-  <circle class="halo" cx="830" cy="90" r="210" fill="url(#resplandor)"/>
-  <rect class="barrido" x="-360" y="0" width="360" height="${h}" fill="url(#barrido)"/>
-  <g opacity="0.9">${barras}</g>
-  <rect class="tira" x="0" y="0" width="7" height="${h}" fill="url(#gTira)"/>
-  <g class="ent" style="animation-delay:.08s">
-    <text x="${x0}" y="108" font-size="${tamNombre}" font-weight="800" fill="${C.blanco}" letter-spacing="-1">${esc(linea1)}</text>
-  </g>
-  <g class="ent" style="animation-delay:.2s">
-    <text x="${x0}" y="170" font-size="${tamNombre}" font-weight="800" fill="${C.blanco}" letter-spacing="-1">${esc(linea2)}</text>
-  </g>
-  <g clip-path="url(#escribe)">
-    <text x="${x0}" y="218" font-size="${subSize}" font-weight="500" fill="${C.acento}" textLength="${subW}" lengthAdjust="spacingAndGlyphs">${esc(datos.titular)}</text>
-  </g>
-  <rect class="cursor" x="${x0}" y="200" width="2" height="22" fill="${C.acento}">
-    <animate attributeName="x" values="${x0};${x0};${x0 + subW + 4}" keyTimes="0;0.26;1" dur="2.85s" begin="0s" fill="freeze"/>
-  </rect>
-  ${pastillas}
-</g>
-<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="18" fill="none" stroke="${C.borde}"/>`
-
-  const estilos = `
-.tira{transform-box:fill-box;transform-origin:top center;animation:crece .8s cubic-bezier(.22,.7,.3,1) forwards}
-@keyframes crece{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-.barrido{animation:pasa 11s linear 1.6s infinite}
-@keyframes pasa{from{transform:translateX(0)}to{transform:translateX(${w + 400}px)}}
-.halo{animation:late 9s ease-in-out infinite}
-@keyframes late{0%,100%{opacity:.75}50%{opacity:1}}
-.onda{animation:onda 3.6s ease-in-out infinite}
-@keyframes onda{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
-.cursor{animation:parpadeo 1s steps(1) 2.9s infinite}
-@keyframes parpadeo{0%,49%{opacity:1}50%,100%{opacity:0}}`
-
-  return doc({ w, h, titulo: `${datos.nombre}, ${datos.titular}`, desc: `Cabecera del perfil de ${datos.nombre}. ${datos.titular} ${datos.pastillas.join('. ')}.`, estilos, cuerpo })
 }
 
-/* ------------------------------------------------------------ producto */
-function tarjetaProducto (p) {
-  const w = 1000
-  const pad = 34
-  const anchoUtil = w - pad * 2
-  const chips = filaChips(p.stack, pad, 104, anchoUtil, { size: 12.5, alto: 26, pad: 11, delay0: 0.45 })
-  const yLinea = 104 + chips.alto + 22
-  const yNum = yLinea + 54
-  const yEtiq = yNum + 22
-  const remate = envolver(p.remate, anchoUtil, 14.5, 400)
-  const yRemate = yEtiq + 38
-  const h = Math.round(yRemate + remate.length * 21 + 14)
-
-  let metricas = ''
-  let estilosNum = ''
-  p.metricas.forEach((m, i) => {
-    const x = pad + i * Math.round(anchoUtil / 3)
-    let cursor = x
-    if (m.prefijo) {
-      metricas += `<text x="${cursor}" y="${yNum}" font-size="34" font-weight="800" fill="${C.acento}" class="ent" style="animation-delay:.5s">${esc(m.prefijo)}</text>`
-      cursor += 22
-    }
-    const od = odometro(cursor, yNum, m.valor, { size: 34, id: `${p.id}-${i}`, delay: 0.5 + i * 0.12 })
-    metricas += od.svg
-    estilosNum += od.estilos
-    cursor += od.ancho
-    if (m.sufijo) {
-      metricas += `<text x="${cursor + 7}" y="${yNum}" font-size="30" font-weight="700" fill="${C.acento}" class="ent" style="animation-delay:.6s">${esc(m.sufijo.trim())}</text>`
-    }
-    metricas += `<text x="${x}" y="${yEtiq}" font-size="12.5" font-weight="500" fill="${C.apagado}" class="ent" style="animation-delay:${(0.75 + i * 0.1).toFixed(2)}s">${esc(m.etiqueta)}</text>`
-  })
-
-  const cuerpo = `
-<defs>
-  <clipPath id="tarjeta"><rect x="0" y="0" width="${w}" height="${h}" rx="16"/></clipPath>
-  <linearGradient id="gTira" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0%" stop-color="#8ec5fc"/><stop offset="100%" stop-color="#4a6fa5"/>
-  </linearGradient>
-  <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="0">
-    <stop offset="0%" stop-color="#8ec5fc" stop-opacity="0"/>
-    <stop offset="50%" stop-color="#8ec5fc" stop-opacity="0.10"/>
-    <stop offset="100%" stop-color="#8ec5fc" stop-opacity="0"/>
-  </linearGradient>
-</defs>
-<g clip-path="url(#tarjeta)">
-  <rect x="0" y="0" width="${w}" height="${h}" fill="${C.tarjeta}"/>
-  <rect class="brillo" x="-300" y="0" width="300" height="${h}" fill="url(#brillo)"/>
-  <rect class="tira" x="0" y="0" width="5" height="${h}" fill="url(#gTira)"/>
-  <g class="ent" style="animation-delay:.05s">
-    <text x="${pad}" y="56" font-size="27" font-weight="700" fill="${C.blanco}">${esc(p.nombre)}</text>
-  </g>
-  <g class="ent" style="animation-delay:.18s">
-    ${envolver(p.bajada, anchoUtil, 14.5, 400).map((l, i) => `<text x="${pad}" y="${82 + i * 20}" font-size="14.5" fill="${C.suave}">${esc(l)}</text>`).join('')}
-  </g>
-  ${chips.svg}
-  <line x1="${pad}" y1="${yLinea}" x2="${w - pad}" y2="${yLinea}" stroke="rgba(142,197,252,0.16)" class="linea"/>
-  ${metricas}
-  <g class="ent" style="animation-delay:1s">
-    ${remate.map((l, i) => `<text x="${pad}" y="${yRemate + i * 21}" font-size="14.5" fill="${C.suave}">${esc(l)}</text>`).join('')}
-  </g>
-</g>
-<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="16" fill="none" stroke="${C.borde}"/>`
-
-  const estilos = `
-.tira{transform-box:fill-box;transform-origin:top center;animation:crece .7s cubic-bezier(.22,.7,.3,1) forwards}
-@keyframes crece{from{transform:scaleY(0)}to{transform:scaleY(1)}}
-.brillo{animation:pasa 9s linear 1.2s infinite}
-@keyframes pasa{from{transform:translateX(0)}to{transform:translateX(${w + 320}px)}}
-.linea{transform-box:fill-box;transform-origin:left center;animation:crecex .8s cubic-bezier(.22,.7,.3,1) .3s both}
-@keyframes crecex{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-${estilosNum}`
-
-  const desc = `${p.nombre}. ${p.bajada} ${p.metricas.map(m => `${m.prefijo || ''}${m.valor}${m.sufijo || ''} ${m.etiqueta}`).join('. ')}. ${p.remate} Stack: ${p.stack.join(', ')}.`
-  return doc({ w, h, titulo: p.nombre, desc, estilos, cuerpo })
+/* --------------------------------------------------------------- tarjetas */
+function etiqueta (x, y, txt, color, size = 15) {
+  return `<circle cx="${x + 4}" cy="${y - size * .34}" r="4" fill="${color}"/>${texto(x + 18, y, txt, size, { f: 'mono', color: C.ceniza })}<path d="M${n(x + 30 + ancho(txt, size, { f: 'mono' }))} ${n(y - size * .34)}h64" stroke="#fff" stroke-opacity=".16"/>`
 }
-
-/* ------------------------------------------------------------ decision */
-function decision () {
-  const d = datos.decision
-  const w = 1000, h = 330
-  const izqX = 30, izqW = 400
-  const derX = 470, derW = 500
-
-  let cajas = ''
-  const ritmos = [1.9, 1.35, 2.3]
-  d.antes.elementos.forEach((e, i) => {
-    const y = 104 + i * 44
-    cajas += `<g class="ent" style="animation-delay:${(0.15 + i * 0.1).toFixed(2)}s">` +
-      `<rect x="${izqX + 24}" y="${y}" width="${izqW - 48}" height="36" rx="8" fill="rgba(240,160,138,0.06)" stroke="rgba(240,160,138,0.28)"/>` +
-      `<circle class="pulso" cx="${izqX + 44}" cy="${y + 18}" r="4" fill="${C.aviso}" style="animation-duration:${ritmos[i]}s"/>` +
-      `<text x="${izqX + 60}" y="${y + 23}" font-size="14" font-weight="500" fill="#e2c8c0">${esc(e)}</text>` +
-      '</g>'
-  })
-  const notaIzq = envolver(d.antes.nota, izqW - 48, 13, 400)
-  const tx1 = izqX + 26, ty1 = 110, tx2 = izqX + izqW - 26, ty2 = 104 + 2 * 44 + 32
-  const largo = Math.round(Math.hypot(tx2 - tx1, ty2 - ty1))
-  const tachado = `<line class="tacha" x1="${tx1}" y1="${ty1}" x2="${tx2}" y2="${ty2}" stroke="${C.aviso}" stroke-width="2" stroke-linecap="round" stroke-dasharray="${largo}" stroke-dashoffset="${largo}"/>`
-
-  const n = d.ahora.estados.length
-  const nodoW = 84, gap = Math.round((derW - 48 - n * nodoW) / (n - 1))
-  let nodos = ''
-  d.ahora.estados.forEach((e, i) => {
-    const x = derX + 24 + i * (nodoW + gap)
-    nodos += `<g class="ent" style="animation-delay:${(0.3 + i * 0.09).toFixed(2)}s">` +
-      `<rect x="${x}" y="${122}" width="${nodoW}" height="44" rx="10" fill="#22223c" stroke="rgba(142,197,252,0.28)"/>` +
-      `<rect class="destello" x="${x}" y="${122}" width="${nodoW}" height="44" rx="10" fill="rgba(142,197,252,0.16)" stroke="${C.acento}" style="animation-delay:${(i * 0.62).toFixed(2)}s"/>` +
-      `<text x="${x + nodoW / 2}" y="${149}" text-anchor="middle" font-size="12.5" font-weight="500" fill="#dbe4f0">${esc(e)}</text>` +
-      '</g>'
-  })
-  const x0dot = derX + 24 + nodoW / 2
-  const x1dot = derX + 24 + (n - 1) * (nodoW + gap) + nodoW / 2
-  const notaDer = envolver(d.ahora.nota, derW - 48, 13, 400)
-
-  const cuerpo = `
-<defs>
-  <clipPath id="marco"><rect x="0" y="0" width="${w}" height="${h}" rx="16"/></clipPath>
-</defs>
-<g clip-path="url(#marco)">
-  <rect x="0" y="0" width="${w}" height="${h}" fill="${C.tarjeta}"/>
-  <g class="ent"><text x="30" y="46" font-size="20" font-weight="700" fill="${C.blanco}">${esc(d.titulo)}</text></g>
-
-  <rect x="${izqX}" y="64" width="${izqW}" height="${h - 94}" rx="14" fill="rgba(240,160,138,0.035)" stroke="rgba(240,160,138,0.18)"/>
-  <text x="${izqX + 24}" y="92" font-size="12" font-weight="700" fill="${C.aviso}" letter-spacing="2">${esc(d.antes.titulo.toUpperCase())}</text>
-  <g class="apaga">${cajas}</g>
-  ${tachado}
-  ${notaIzq.map((l, i) => `<text x="${izqX + 24}" y="${252 + i * 19}" font-size="13" fill="${C.apagado}" class="ent" style="animation-delay:.6s">${esc(l)}</text>`).join('')}
-
-  <rect x="${derX}" y="64" width="${derW}" height="${h - 94}" rx="14" fill="rgba(142,197,252,0.045)" stroke="rgba(142,197,252,0.22)"/>
-  <text x="${derX + 24}" y="92" font-size="12" font-weight="700" fill="${C.acento}" letter-spacing="2">${esc(d.ahora.titulo.toUpperCase())}</text>
-  <line x1="${x0dot}" y1="144" x2="${x1dot}" y2="144" stroke="rgba(142,197,252,0.3)" stroke-width="2"/>
-  ${nodos}
-  <circle r="5" fill="${C.acento}">
-    <animate attributeName="cx" values="${x0dot};${x1dot}" dur="3.1s" repeatCount="indefinite"/>
-    <animate attributeName="cy" values="144;144" dur="3.1s" repeatCount="indefinite"/>
-    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.06;0.94;1" dur="3.1s" repeatCount="indefinite"/>
-  </circle>
-  ${envolver(d.ahora.refuerzo, derW - 48, 13.5, 500).map((l, i) => `<text x="${derX + 24}" y="${212 + i * 20}" font-size="13.5" font-weight="500" fill="#dbe4f0" class="ent" style="animation-delay:.9s">${esc(l)}</text>`).join('')}
-  ${notaDer.map((l, i) => `<text x="${derX + 24}" y="${252 + i * 19}" font-size="13" fill="${C.suave}" class="ent" style="animation-delay:.7s">${esc(l)}</text>`).join('')}
-</g>
-<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="16" fill="none" stroke="${C.borde}"/>`
-
-  const estilos = `
-.pulso{animation:pulso 1.6s ease-in-out infinite}
-@keyframes pulso{0%,100%{opacity:.25}40%{opacity:1}60%{opacity:.4}}
-.apaga{animation:apaga 1s ease-out 3.2s forwards}
-@keyframes apaga{from{opacity:1}to{opacity:.42}}
-.tacha{animation:tacha 1s cubic-bezier(.22,.7,.3,1) 3.2s forwards}
-@keyframes tacha{to{stroke-dashoffset:0}}
-.destello{opacity:0;animation:destello 3.1s linear infinite}
-@keyframes destello{0%{opacity:0}4%{opacity:1}16%{opacity:0}100%{opacity:0}}`
-
-  const desc = `${d.titulo}. Antes: ${d.antes.elementos.join(', ')}. ${d.antes.nota} Ahora: ${d.ahora.estados.join(', ')}. ${d.ahora.refuerzo} ${d.ahora.nota}`
-  return doc({ w, h, titulo: d.titulo, desc, estilos, cuerpo })
-}
-
-/* --------------------------------------------------------------- stack */
-function stack () {
-  const w = 1000
-  const xLabel = 30, xChips = 214, anchoChips = w - xChips - 30
-  let y = 40
-  let cuerpo = ''
-  let i = 0
-  for (const fam of datos.stack) {
-    const chips = filaChips(fam.items, xChips, y, anchoChips, { size: 13, alto: 30, pad: 12, delay0: 0.15 + i * 0.12 })
-    cuerpo += `<text x="${xLabel}" y="${y + 20}" font-size="12.5" font-weight="700" fill="${C.acento}" letter-spacing="1.4" class="ent" style="animation-delay:${(0.1 + i * 0.12).toFixed(2)}s">${esc(fam.familia.toUpperCase())}</text>`
-    cuerpo += chips.svg
-    y += chips.alto + 16
-    i++
-  }
-  const h = y + 14
-
-  const cuerpoCompleto = `
-<defs>
-  <clipPath id="marco"><rect x="0" y="0" width="${w}" height="${h}" rx="16"/></clipPath>
-  <linearGradient id="brillo" x1="0" y1="0" x2="1" y2="0">
-    <stop offset="0%" stop-color="#8ec5fc" stop-opacity="0"/>
-    <stop offset="50%" stop-color="#8ec5fc" stop-opacity="0.10"/>
-    <stop offset="100%" stop-color="#8ec5fc" stop-opacity="0"/>
-  </linearGradient>
-</defs>
-<g clip-path="url(#marco)">
-  <rect x="0" y="0" width="${w}" height="${h}" fill="${C.tarjeta}"/>
-  <rect class="brillo" x="-300" y="0" width="300" height="${h}" fill="url(#brillo)"/>
-  ${cuerpo}
-</g>
-<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="16" fill="none" stroke="${C.borde}"/>`
-
-  const estilos = `
-.brillo{animation:pasa 10s linear 1.4s infinite}
-@keyframes pasa{from{transform:translateX(0)}to{transform:translateX(${w + 320}px)}}`
-
-  const desc = datos.stack.map(f => `${f.familia}: ${f.items.join(', ')}`).join('. ')
-  return doc({ w, h, titulo: 'Stack técnico', desc, estilos, cuerpo: cuerpoCompleto })
-}
-
-/* --------------------------------------------------------------- salida */
-const salidas = [
-  ['assets/hero.svg', hero()],
-  ['assets/decision-determinista.svg', decision()],
-  ['assets/stack.svg', stack()],
-  ...datos.productos.map(p => [`assets/producto-${p.id}.svg`, tarjetaProducto(p)])
-]
-
-let difiere = false
-for (const [ruta, contenido] of salidas) {
-  const abs = join(raiz, ruta)
-  if (COMPROBAR) {
-    let actual = ''
-    try { actual = readFileSync(abs, 'utf8') } catch {}
-    if (actual !== contenido) { difiere = true; console.error(`desactualizado: ${ruta}`) }
+function cabecera (p, color, movil) {
+  const x = movil ? 26 : 48
+  const tam = movil ? 34 : 50, alto = tam * 1.04, cuerpo = movil ? 18 : 19.5, inter = cuerpo * 1.5
+  const y0 = movil ? 92 : 122
+  const yTexto = y0 + (p.titulo.length - 1) * alto + (movil ? 38 : 44)
+  const lineas = envolver(p.texto, movil ? 388 : 560, cuerpo)
+  let svg = entra(etiqueta(x, movil ? 46 : 58, p.numero, color, movil ? 14 : 15), .05) +
+    entra(parrafo(x, y0, p.titulo, tam, alto, { peso: 700, ls: -tam * .042 }), .12) +
+    entra(parrafo(x, yTexto, lineas, cuerpo, inter, { color: C.ceniza }), .2)
+  let fin = yTexto + (lineas.length - 1) * inter
+  if (movil) {
+    const yc = fin + 74
+    svg += entra(texto(x, yc, p.cifra, 58, { peso: 700, color, ls: -2.6 }) + parrafo(x, yc + 30, envolver(p.cifraTexto, 380, 16), 16, 23, { color: C.ceniza }), .3)
+    fin = yc + 30 + (envolver(p.cifraTexto, 380, 16).length - 1) * 23
   } else {
-    writeFileSync(abs, contenido)
-    console.log(`${ruta}  ${(contenido.length / 1024).toFixed(0)} KB`)
+    const xc = 700
+    svg += entra(texto(xc, 134, p.cifra, 88, { peso: 700, color, ls: -4.2 }) + parrafo(xc + 3, 170, envolver(p.cifraTexto, 250, 18), 18, 26, { color: C.ceniza }), .3)
+  }
+  return { svg, fin }
+}
+function ventana (x, y, w, h, nombre, dentro) {
+  const b = 38
+  return `<g><rect x="${x}" y="${y}" width="${w}" height="${h + 40}" rx="13" fill="${C.e2}" stroke="#fff" stroke-opacity=".14"/>` +
+    ['#ff5f57', '#febc2e', '#28c840'].map((c, i) => `<circle cx="${x + 21 + i * 18}" cy="${y + b / 2}" r="5.5" fill="${c}"/>`).join('') +
+    texto(x + 82, y + b / 2 + 5, nombre, 14, { color: C.ceniza }) + dentro(x + 1, y + b, w - 2) + '</g>'
+}
+
+// Aparecer y quedarse hasta el final del ciclo. Sin animación, todo está a la vista.
+const ciclo = (id, desde, total) => {
+  const a = n(desde / total * 100), b = n(desde / total * 100 + 2.2)
+  return `.${id}{animation:${id} ${total}s linear infinite}@keyframes ${id}{0%,${a}%{opacity:0;transform:translateY(8px)}${b}%,96%{opacity:1;transform:none}99%,100%{opacity:0;transform:none}}`
+}
+
+function movilChat (x, y, w, chat) {
+  const size = 13.5, alto = 18, pad = 11, max = w * .72
+  let cy = y + 74
+  let css = ''
+  const burbujas = chat.map((m, i) => {
+    const mio = m.de === 'paciente'
+    const ls = envolver(m.t, max - pad * 2, size)
+    const bw = Math.max(...ls.map(l => ancho(l, size))) + pad * 2
+    const bh = ls.length * alto + 13
+    const bx = mio ? x + w - 13 - bw : x + 13
+    const s = `<g class="m${i}"><rect x="${n(bx)}" y="${n(cy)}" width="${n(bw)}" height="${bh}" rx="12" fill="${mio ? '#1d6b4d' : C.e3}"/>${parrafo(bx + pad, cy + 20, ls, size, alto)}</g>`
+    css += ciclo(`m${i}`, .6 + i * 1.7, 16)
+    cy += bh + 9
+    return s
+  }).join('')
+  return {
+    css,
+    svg: `<rect x="${x - 7}" y="${y - 7}" width="${w + 14}" height="700" rx="36" fill="#2c2f34"/><rect x="${x}" y="${y}" width="${w}" height="700" rx="30" fill="${C.e1}"/>` +
+      `<circle cx="${x + 32}" cy="${y + 34}" r="16" fill="${C.verde}"/>${texto(x + 32, y + 39.5, 'S', 15, { peso: 700, color: C.tinta, ancla: 'middle' })}${texto(x + 58, y + 31, 'Sofía', 14.5, { peso: 600 })}${texto(x + 58, y + 47, 'en línea', 12, { color: C.verde })}` +
+      `<path d="M${x} ${y + 62}h${w}" stroke="#fff" stroke-opacity=".12"/>${burbujas}`
   }
 }
-if (COMPROBAR) {
-  if (difiere) { console.error('\nLos SVG no coinciden con data/perfil.json. Ejecuta: node tools/build-svg.mjs'); process.exit(1) }
-  console.log('los SVG estan al dia')
+function crmMedico (movil) {
+  const p = D.crmMedico
+  const w = movil ? 440 : 1000
+  const cab = cabecera(p, C.verde, movil)
+  const y = movil ? n(cab.fin + 34) : 268
+  const h = movil ? y + 530 : 690
+  const l = luz(C.verde, movil ? 220 : 800, h, movil ? 330 : 460)
+  const img = (iw) => (x, yy) => `<image href="${captura('crm-agenda')}" x="${x}" y="${yy}" width="${iw}" height="${n(iw * 938 / 1500)}" preserveAspectRatio="xMinYMin slice"/>`
+  const chat = movilChat(movil ? 122 : 690, movil ? y + 84 : 250, movil ? 262 : 262, p.chat)
+  const vent = movil ? ventana(26, y, 520, 530, p.ventana, img(860)) : ventana(48, y, 910, 460, p.ventana, img(908))
+  return doc({
+    w, h, titulo: p.titulo.join(' '), fuentes: ['inter', 'mono'],
+    desc: `${p.texto} ${p.cifra} ${p.cifraTexto}. Conversación de ejemplo: ${p.chat.map(m => m.t).join(' ')}`,
+    defs: l.defs, css: chat.css, cuerpo: `${l.svg}${cab.svg}${entra(vent, .35)}${entra(chat.svg, .5)}`
+  })
 }
+
+function crmIa (movil) {
+  const p = D.crmIa
+  const w = movil ? 440 : 1000
+  const cab = cabecera(p, C.azul, movil)
+  const yp = movil ? n(cab.fin + 30) : n(cab.fin + 36)
+  const alto = movil ? 34 : 38, size = movil ? 14.5 : 16
+  const h = movil ? yp + 420 : yp + 470
+  const l = luz(C.azul, w / 2, h, movil ? 330 : 520)
+  const T = 15, N = p.pantallas.length
+  // Tres pantallas que se turnan. La primera es la que se ve sin animación.
+  const css = p.pantallas.map((_, i) => {
+    const a = n(i / N * 100), b = n((i + 1) / N * 100)
+    const k = i === 0 ? `0%,${n(b - 3)}%{opacity:1}${b}%,97%{opacity:0}100%{opacity:1}` : `0%,${n(a - 3)}%{opacity:0}${a}%,${n(b - 3)}%{opacity:1}${b === 100 ? '100%' : `${b}%,100%`}{opacity:0}`
+    return `.p${i}{animation:p${i} ${T}s linear infinite}@keyframes p${i}{${k}}`
+  }).join('')
+  let x = movil ? 26 : 48
+  const tabs = p.pantallas.map((q, i) => {
+    const tw = ancho(q.t, size, { peso: 500 }) + alto * .95
+    const caja = (relleno, trazo, color) => `<rect x="${n(x)}" y="${yp}" width="${n(tw)}" height="${alto}" rx="${alto / 2}" fill="${relleno}" stroke="${trazo}"/>${texto(x + tw / 2, yp + alto / 2 + size * .36, q.t, size, { peso: 500, color, ancla: 'middle' })}`
+    const s = caja(C.e1, 'rgba(255,255,255,.14)', C.ceniza) + `<g class="p${i}"${i ? ' opacity="0"' : ''}>${caja(C.azul, C.azul, C.tinta)}</g>`
+    x += tw + 9
+    return s
+  }).join('')
+  const iw = movil ? 760 : 902
+  const pant = (xx, yy) => p.pantallas.map((q, i) => `<g class="p${i}"${i ? ' opacity="0"' : ''}><image href="${captura(q.captura)}" x="${xx}" y="${yy}" width="${iw}" height="${n(iw * 938 / 1500)}"/></g>`).join('')
+  const vent = ventana(movil ? 26 : 48, yp + alto + 20, movil ? 760 : 904, 600, p.ventana, pant)
+  return doc({
+    w, h, titulo: p.titulo.join(' '), fuentes: ['inter', 'mono'],
+    desc: `${p.texto} ${p.cifra} ${p.cifraTexto}. Pantallas: ${p.pantallas.map(q => q.t).join(', ')}, con datos inventados.`,
+    defs: l.defs, css, cuerpo: `${l.svg}${cab.svg}${entra(tabs, .3)}${entra(vent, .4)}`
+  })
+}
+
+// Un párrafo del escrito. Devuelve el texto y, encima, la banda amarilla de cada dato, línea a línea.
+function escrito (x, y, max, partes, size, alto, reloj) {
+  const o = { f: 'serif' }
+  let cx = x, cy = y, texto_ = '', bandas = '', css = ''
+  for (const parte of partes) {
+    const dato = typeof parte === 'object'
+    const trozos = dato ? [parte.t] : parte.match(/\s*\S+|\s+$/g) ?? [parte]
+    for (let tr of trozos) {
+      let tw = ancho(tr, size, o)
+      if (cx + ancho(tr.trimEnd(), size, o) > x + max && cx > x) { cx = x; cy += alto; tr = tr.trimStart(); tw = ancho(tr, size, o) }
+      if (tr) texto_ += texto(cx, cy, tr, size, { ...o, color: '#23262a', extra: ` textLength="${n(tw)}"` })
+      if (dato) {
+        const id = `d${reloj.i++}`
+        const ini = n(8 + reloj.i * 5.5)
+        bandas += `<g class="${id}"><rect x="${n(cx - 1)}" y="${n(cy - size * .95)}" width="${n(tw + 1.5)}" height="${n(size * 1.32)}" rx="3" fill="${C.amarillo}"/>${texto(cx + tw / 2, cy - size * .02, parte.k, size * .74, { f: 'mono', color: C.tinta, ancla: 'middle' })}</g>`
+        css += `.${id}{transform-box:fill-box;transform-origin:left;animation:${id} 11s cubic-bezier(.23,1,.32,1) infinite}@keyframes ${id}{0%,${ini}%{transform:scaleX(0)}${n(ini + 5)}%,95%{transform:none;opacity:1}98%{transform:none;opacity:0}100%{transform:scaleX(0);opacity:0}}`
+      }
+      cx += tw
+    }
+  }
+  return { svg: texto_ + bandas, css, fin: cy }
+}
+function hojaAnon (x, y, w, h, size) {
+  const d = D.anonimizador.documento
+  const pad = size * 1.9, alto = size * 1.62, max = w - pad * 2
+  const jz = d.juzgado
+  let cy = y + pad + size
+  let svg = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${C.hoja}"/>` + jz.map((l, i) => texto(x + w / 2, cy + i * alto, l, size, { f: 'serif', peso: 700, color: '#23262a', ancla: 'middle' })).join('')
+  cy += jz.length * alto
+  svg += texto(x + w / 2, cy, d.procedimiento, size * .92, { f: 'serif', color: '#4a4e54', ancla: 'middle' })
+  cy += alto * 1.6
+  let css = ''
+  const reloj = { i: 0 }
+  for (const p of d.parrafos) {
+    const e = escrito(x + pad, cy, max, p, size, alto, reloj)
+    svg += e.svg; css += e.css; cy = e.fin + alto * 1.55
+  }
+  return { svg, css, fin: cy }
+}
+function anonimizador (movil) {
+  const p = D.anonimizador
+  const w = movil ? 440 : 1000
+  const nota = (x, y, e) => `<g transform="translate(${x} ${y}) rotate(4) scale(${e})"><rect width="176" height="112" fill="${C.amarillo}"/><rect x="60" y="-11" width="58" height="22" fill="#fff" fill-opacity=".3"/>${parrafo(18, 36, p.nota, 25, 28, { f: 'mano', peso: 600, color: C.tinta })}</g>`
+  let h, cuerpo, hoja, l
+  if (movil) {
+    const cab = cabecera(p, C.amarillo, true)
+    const y = n(cab.fin + 58)
+    h = y + 480
+    hoja = hojaAnon(42, y + 54, 356, 600, 14)
+    l = luz(C.amarillo, 220, h, 300)
+    cuerpo = cab.svg + entra(ventana(26, y, 388, 560, p.ventana, () => hoja.svg), .35) + entra(nota(272, y - 44, .78), .6)
+  } else {
+    h = 560
+    const x = 618
+    hoja = hojaAnon(66, 122, 470, 500, 15.5)
+    l = luz(C.amarillo, 300, h, 420)
+    const lineas = envolver(p.texto, 340, 18.5)
+    const yc = 266 + lineas.length * 28 + 74
+    cuerpo = entra(ventana(48, 66, 506, 560, p.ventana, () => hoja.svg), .35) + entra(nota(438, 32, .92), .6) +
+      entra(etiqueta(x, 80, p.numero, C.amarillo), .05) + entra(parrafo(x, 132, p.titulo, 46, 47, { peso: 700, ls: -2 }), .12) +
+      entra(parrafo(x, 268, lineas, 18.5, 28, { color: C.ceniza }), .2) +
+      entra(texto(x - 3, yc, p.cifra, 80, { peso: 700, color: C.amarillo, ls: -3.8 }) + parrafo(x, yc + 34, envolver(p.cifraTexto, 300, 18), 18, 26, { color: C.ceniza }), .3)
+  }
+  return doc({
+    w, h, titulo: p.titulo.join(' '), fuentes: ['inter', 'mono', 'mano', 'serif'],
+    desc: `${p.texto} ${p.cifra} ${p.cifraTexto}. Un escrito inventado en el que se tapan los nombres, los DNI, la dirección y la cuenta.`,
+    defs: l.defs, css: hoja.css, cuerpo: l.svg + cuerpo
+  })
+}
+
+/* -------------------------------------------------------------- por dentro */
+function porDentro (movil) {
+  const p = D.porDentro
+  const w = movil ? 440 : 1000, x = movil ? 26 : 48
+  const T = 15, N = p.pasos.length, K = p.nodos.length
+  let css = p.pasos.map((_, i) => {
+    const a = n(i / N * 100), b = n((i + 1) / N * 100)
+    const k = i === 0 ? `0%,${n(b - 2)}%{opacity:1}${b}%,98%{opacity:0}100%{opacity:1}` : `0%,${n(a - 2)}%{opacity:0}${a}%,${n(b - 2)}%{opacity:1}${b === 100 ? '100%' : `${b}%,100%`}{opacity:0}`
+    return `.s${i}{animation:s${i} ${T}s linear infinite}@keyframes s${i}{${k}}`
+  }).join('')
+  css += `.enc{animation:enc ${T / N}s ease-out infinite}@keyframes enc{0%{opacity:0}6%,45%{opacity:1}70%,100%{opacity:0}}`
+  const y0 = movil ? 76 : 88
+  const nw = movil ? 388 : 205, nh = movil ? 62 : 78, sep = movil ? 74 : (904 - nw * K) / (K - 1) + nw
+  const nodos = p.nodos.map((q, i) => {
+    const nx = movil ? x : n(x + i * sep), ny = movil ? y0 + i * sep : y0
+    const lado = nh - 28
+    return `<rect x="${nx}" y="${ny}" width="${nw}" height="${nh}" rx="14" fill="${C.e1}" stroke="#fff" stroke-opacity=".12"/>` +
+      `<rect class="enc" style="animation-delay:${n(i * .55)}s" x="${nx}" y="${ny}" width="${nw}" height="${nh}" rx="14" fill="${C.verde}" fill-opacity=".07" stroke="${C.verde}" stroke-width="1.5"/>` +
+      `<rect x="${nx + 13}" y="${ny + 14}" width="${lado}" height="${lado}" rx="10" fill="${C.e2}" stroke="#fff" stroke-opacity=".1"/>${marca(q.icono, nx + 13 + lado / 2 - 11, ny + nh / 2 - 11, 22)}` +
+      texto(nx + lado + 24, ny + nh / 2 - 4, q.t, 17, { peso: 600 }) + texto(nx + lado + 24, ny + nh / 2 + 16, q.d, movil ? 13 : 11.5, { f: 'mono', color: C.ceniza })
+  }).join('')
+  const linea = movil ? `<path d="M${x + 36} ${y0}V${y0 + 3 * sep}" stroke="${C.verde}" stroke-opacity=".4" stroke-width="2"/>` : `<path d="M${x} ${y0 + nh / 2}H${x + 904}" stroke="${C.verde}" stroke-opacity=".4" stroke-width="2"/>`
+  const yl = movil ? y0 + 4 * sep + 22 : y0 + nh + 46
+  const size = movil ? 14 : 15.5, alto = movil ? 21 : 30
+  let fin = 0
+  const pasos = p.pasos.map((s, i) => {
+    let cy = yl
+    const filas = [['Paciente', s.paciente, C.papel], ['IA', s.ia, C.ceniza], ['Código', s.codigo, C.verde]].map(([k, v, c]) => {
+      const vx = movil ? x : x + 110
+      const ls = envolver(v, movil ? 388 : 780, size, { f: 'mono' })
+      const r = texto(x, cy, k, size, { f: 'mono', color: c }) + parrafo(vx, movil ? cy + 21 : cy, ls, size, alto, { f: 'mono' })
+      cy += movil ? 21 + ls.length * alto + 11 : ls.length * alto
+      return r
+    }).join('')
+    fin = Math.max(fin, cy)
+    return `<g class="s${i}"${i ? ' opacity="0"' : ''}>${filas}</g>`
+  }).join('')
+  return doc({
+    w, h: n(fin + (movil ? 6 : 14)), titulo: p.titulo, fuentes: ['inter', 'mono'], css,
+    desc: `${p.nodos.map(q => `${q.t}: ${q.d}`).join('. ')}. ${p.pasos.map(s => `Paciente: ${s.paciente}. IA: ${s.ia} Código: ${s.codigo}`).join(' ')}`,
+    cuerpo: texto(x, movil ? 46 : 54, p.titulo, movil ? 19 : 21, { peso: 600, ls: -.4 }) + linea + nodos + pasos
+  })
+}
+
+/* ------------------------------------------------- proyectos propios, stack */
+const trazo = (id, x, y, lado) => `<g transform="translate(${n(x)} ${n(y)}) scale(${lado / 24})" fill="none" stroke="${C.papel}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICO.trazo[id]}</g>`
+function propios (movil) {
+  const w = movil ? 440 : 1000, gap = 14, cols = movil ? 1 : 2
+  const cw = (w - gap * (cols - 1)) / cols, pad = movil ? 24 : 26
+  const st = movil ? 20 : 21, sd = movil ? 17 : 17, al = movil ? 25 : 25.5
+  let y = 0
+  let cuerpo = ''
+  for (let i = 0; i < D.propios.length; i += cols) {
+    const fila = D.propios.slice(i, i + cols)
+    const cwf = fila.length < cols ? w : cw
+    const cajas = fila.map(q => ({ q, ls: envolver(q.d, cwf - pad * 2, sd), ts: envolver(q.t, cwf - pad * 2, st, { peso: 600 }) }))
+    const alto = Math.max(...cajas.map(c => 88 + c.ts.length * 27 + c.ls.length * al)) + 4
+    cuerpo += entra(cajas.map((c, j) => {
+      const x = j * (cw + gap), yt = y + 84
+      return `<rect x="${x + .5}" y="${y + .5}" width="${cwf - 1}" height="${n(alto - 1)}" rx="20" fill="${C.e1}" stroke="#fff" stroke-opacity=".12"/>${trazo(c.q.icono, x + pad, y + 28, 26)}` +
+        parrafo(x + pad, yt + 4, c.ts, st, 27, { peso: 600, ls: -.4 }) + parrafo(x + pad, yt + 8 + c.ts.length * 27, c.ls, sd, al, { color: C.ceniza })
+    }).join(''), n(.1 + i * .06))
+    y += alto + gap
+  }
+  const h = Math.round(y - gap)
+  return sinMarco(doc({ w, h, titulo: 'Proyectos propios', desc: D.propios.map(q => `${q.t}. ${q.d}`).join(' '), cuerpo }))
+}
+// Las tarjetas sueltas y los iconos van sobre el fondo de GitHub, claro u oscuro
+const sinMarco = (svg) => svg.replace(/<g clip-path="url\(#marco\)"><rect [^>]*\/>/, '<g>').replace(/<rect x="\.5" y="\.5" width="\d+" height="\d+" rx="20" fill="none"[^>]*\/>\n<\/svg>/, '</svg>')
+function stack (movil) {
+  const w = movil ? 440 : 1000, size = movil ? 15 : 16.5, alto = movil ? 42 : 48, gap = movil ? 8 : 10, x0 = 1
+  const filas = [[]]
+  let x = x0
+  for (const id of D.stack) {
+    const t = ICO.marca[id].t.replace('Google ', '').replace('Model Context Protocol', 'MCP')
+    const cw = ancho(t, size, { peso: 500 }) + alto * 1.28
+    if (x + cw > w - 1) { filas.push([]); x = x0 }
+    filas.at(-1).push({ id, t, cw })
+    x += cw + gap
+  }
+  const cuerpo = filas.map((f, j) => {
+    // Cada fila se estira hasta el borde, salvo la última
+    const libre = w - 2 - f.reduce((a, c) => a + c.cw, 0) - gap * (f.length - 1)
+    const mas = j < filas.length - 1 || libre < 160 ? libre / f.length : 0
+    let cx = x0
+    return entra(f.map(c => {
+      const cw = c.cw + mas, y = 1 + j * (alto + gap), lado = alto * .42, tw = ancho(c.t, size, { peso: 500 })
+      const ini = cx + (cw - lado - 10 - tw) / 2
+      const s = `<rect x="${n(cx)}" y="${y}" width="${n(cw)}" height="${alto}" rx="${alto / 2}" fill="${C.e1}" stroke="#fff" stroke-opacity=".14"/>${marca(c.id, ini, y + (alto - lado) / 2, lado)}${texto(ini + lado + 10, y + alto / 2 + size * .36, c.t, size, { peso: 500 })}`
+      cx += cw + gap
+      return s
+    }).join(''), n(.08 + j * .08))
+  }).join('')
+  return sinMarco(doc({ w, h: filas.length * (alto + gap) - gap + 2, titulo: 'Lo que uso cada día', desc: D.stack.map(id => ICO.marca[id].t).join(', '), cuerpo }))
+}
+
+/* ----------------------------------------------------------------- salida */
+const PIEZAS = { portada, 'crm-medico': crmMedico, 'por-dentro': porDentro, 'crm-ia': crmIa, anonimizador, propios, stack }
+mkdirSync(join(raiz, 'assets/movil'), { recursive: true })
+let difiere = false
+for (const [id, pieza] of Object.entries(PIEZAS)) {
+  for (const movil of [false, true]) {
+    const ruta = `assets/${movil ? 'movil/' : ''}${id}.svg`
+    const svg = pieza(movil)
+    if (!COMPROBAR) { writeFileSync(join(raiz, ruta), svg); console.log(`${ruta}  ${(svg.length / 1024).toFixed(0)} KB`); continue }
+    let actual = ''
+    try { actual = leer(ruta) } catch {}
+    if (actual !== svg) { difiere = true; console.error(`desactualizado: ${ruta}`) }
+  }
+}
+if (difiere) { console.error('\nLos SVG no coinciden con data/perfil.json. Ejecuta: node tools/build-svg.mjs'); process.exit(1) }
+if (COMPROBAR) console.log('los SVG están al día')

@@ -11,7 +11,7 @@
   p.sub{color:#8b949e;font-size:13px;margin-bottom:22px}
   .barra{display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap}
   button{font:inherit;font-size:13px;padding:7px 13px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#e6edf3;cursor:pointer}
-  button.on{border-color:#8ec5fc;color:#8ec5fc}
+  button.on{border-color:#3ddc97;color:#3ddc97}
   .lienzo{max-width:900px;margin:0 auto;padding:22px;border-radius:12px;border:1px solid #30363d;background:#0d1117}
   .lienzo.claro{background:#ffffff;border-color:#d0d7de}
   .lienzo.movil{max-width:375px}
@@ -21,19 +21,20 @@
 </head>
 <body>
 <h1>Vista previa del perfil</h1>
-<p class="sub">Los mismos SVG que sirve GitHub. Recarga la pagina para ver las animaciones de entrada otra vez.</p>
+<p class="sub">Los mismos SVG que sirve GitHub. Recarga la página para ver las animaciones de entrada otra vez.</p>
 <div class="barra">
   <button id="bTema" class="on" type="button">Fondo oscuro</button>
   <button id="bAncho" type="button">Ancho de GitHub</button>
   <button id="bRecarga" type="button">Repetir animaciones</button>
 </div>
 <div class="lienzo" id="lienzo">
-  <img src="assets/hero.svg" alt="Cabecera">
-  <img src="assets/producto-sofia-care.svg" alt="Sofia Care">
-  <img src="assets/producto-panel-metricas.svg" alt="Panel de metricas comerciales">
-  <img src="assets/producto-anonimizador.svg" alt="Anonimizador de expedientes">
-  <img src="assets/decision-determinista.svg" alt="De agentes ReAct a maquina de estados">
-  <img src="assets/stack.svg" alt="Stack tecnico">
+  <img src="assets/portada.svg" data-id="portada" alt="Portada">
+  <img src="assets/crm-medico.svg" data-id="crm-medico" alt="CRM médico">
+  <img src="assets/por-dentro.svg" data-id="por-dentro" alt="Lo que pasa por dentro">
+  <img src="assets/crm-ia.svg" data-id="crm-ia" alt="CRM con IA">
+  <img src="assets/anonimizador.svg" data-id="anonimizador" alt="Anonimizador">
+  <img src="assets/propios.svg" data-id="propios" alt="Proyectos propios">
+  <img src="assets/stack.svg" data-id="stack" alt="Lo que uso cada día">
 </div>
 <p class="pie">Si algo se sale de su caja, se ajusta en <code>tools/build-svg.mjs</code> y se regenera con <code>node tools/build-svg.mjs</code>.</p>
 <script>
@@ -47,7 +48,8 @@
   });
   bAncho.addEventListener('click', () => {
     const movil = lienzo.classList.toggle('movil');
-    bAncho.textContent = movil ? 'Ancho de movil' : 'Ancho de GitHub';
+    bAncho.textContent = movil ? 'Ancho de móvil' : 'Ancho de GitHub';
+    lienzo.querySelectorAll('img').forEach(img => { img.src = `assets/${movil ? 'movil/' : ''}${img.dataset.id}.svg`; });
     bAncho.classList.toggle('on', movil);
   });
   document.getElementById('bRecarga').addEventListener('click', () => {
