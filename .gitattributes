@@ -2,4 +2,3 @@ assets/**/*.svg linguist-generated=true
 assets/*.svg linguist-generated=true
 tools/fuentes/* linguist-generated=true
 tools/iconos.json linguist-generated=true
-tools/retrato.json linguist-generated=true

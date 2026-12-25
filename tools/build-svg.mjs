@@ -12,7 +12,6 @@ const leer = (r) => readFileSync(join(raiz, r), 'utf8')
 const D = JSON.parse(leer('data/perfil.json'))
 const M = { ...JSON.parse(leer('tools/fuentes/metricas.json')), serif: JSON.parse(leer('tools/fuentes/georgia.json')) }
 const ICO = JSON.parse(leer('tools/iconos.json'))
-const RETRATO = JSON.parse(leer('tools/retrato.json'))
 const COMPROBAR = process.argv.includes('--comprobar')
 const captura = (n) => `data:image/webp;base64,${readFileSync(join(raiz, `tools/capturas/${n}.webp`)).toString('base64')}`
 
@@ -87,25 +86,26 @@ const luz = (color, cx, cy, r) => ({
 })
 
 /* ---------------------------------------------------------------- portada */
-// El retrato de puntos de la web: cada fila respira, y los colores se cruzan despacio
-function retrato (x0, y0, alto) {
-  const { paso, filas } = RETRATO
-  const e = alto / (filas.length * paso)
-  const p = paso * e
-  const cuerpo = filas.map((fila, j) => {
-    const niveles = {}
-    for (const [i, nivel] of fila) (niveles[nivel] ??= []).push(i)
-    const trazos = Object.entries(niveles).map(([nivel, xs]) =>
-      `<path stroke-width="${n(p * 1.04 * nivel / 9)}" d="${xs.map(i => `M${n(x0 + (i + .5) * p)} ${n(y0 + (j + .5) * p)}h0`).join('')}"/>`).join('')
-    return trazos && `<g class="fila" style="animation-delay:-${n(j * .16)}s">${trazos}</g>`
-  }).join('')
-  const grad = (id, a, b, c) => `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${n(x0)}" y1="${n(y0)}" x2="${n(x0 + alto * .25)}" y2="${n(y0 + alto)}"><stop offset=".2" stop-color="${a}"/><stop offset=".56" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`
+// Una onda de puntos con los tres colores de la web. Cada columna sube y baja un poco después que la anterior.
+function onda (x0, y0, w, h, paso) {
+  const cols = Math.floor(w / paso), filas = Math.floor(h / paso)
+  let cuerpo = ''
+  for (let i = 0; i < cols; i++) {
+    const u = i / (cols - 1)
+    const cresta = .5 + .24 * Math.sin(u * 6.4 + .5) + .1 * Math.sin(u * 13 + 1.8)
+    let trazos = ''
+    for (let j = 0; j < filas; j++) {
+      const d = Math.abs(j / (filas - 1) - cresta) / .36
+      const r = Math.max(0, 1 - d * d) * Math.min(1, u * 2.4 + .12)
+      if (r > .1) trazos += `<path stroke-width="${n(paso * .86 * r)}" d="M${n(x0 + (i + .5) * paso)} ${n(y0 + (j + .5) * paso)}h0"/>`
+    }
+    if (trazos) cuerpo += `<g class="col" style="animation-delay:-${n(6 - i * .13 % 6)}s">${trazos}</g>`
+  }
   return {
-    defs: `<g id="cara" fill="none" stroke-linecap="round">${cuerpo}</g>` + grad('g1', C.amarillo, C.verde, C.azul) + grad('g2', C.verde, C.azul, C.azul),
-    svg: `<g class="aparece"><use href="#cara" stroke="url(#g1)"/><use href="#cara" stroke="url(#g2)" class="cruza" opacity="0"/></g>`,
-    css: `.fila{animation:fila 5.5s ease-in-out infinite}@keyframes fila{0%,100%{transform:translateX(-1.6px)}50%{transform:translateX(1.6px)}}
-.aparece{animation:aparece 1.6s ease-out .2s both}@keyframes aparece{from{opacity:0}}
-.cruza{animation:cruza 12s ease-in-out infinite}@keyframes cruza{0%,100%{opacity:0}50%{opacity:.55}}`
+    defs: `<linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="${x0}" y1="0" x2="${x0 + w}" y2="0"><stop offset=".1" stop-color="${C.azul}"/><stop offset=".55" stop-color="${C.verde}"/><stop offset="1" stop-color="${C.amarillo}"/></linearGradient>`,
+    svg: `<g class="aparece" fill="none" stroke="url(#g1)" stroke-linecap="round">${cuerpo}</g>`,
+    css: `.col{animation:col 6s ease-in-out infinite}@keyframes col{0%,100%{transform:translateY(-${n(paso * .8)}px)}50%{transform:translateY(${n(paso * .8)}px)}}
+.aparece{animation:aparece 1.6s ease-out .2s both}@keyframes aparece{from{opacity:0}}`
   }
 }
 
@@ -134,20 +134,19 @@ function pastilla (x, y, txt, size, alto) {
   return `<rect x="${x}" y="${y}" width="${n(w)}" height="${alto}" rx="${alto / 2}" fill="${C.e1}" stroke="#fff" stroke-opacity=".14"/><circle class="vivo" cx="${n(x + alto * .48)}" cy="${y + alto / 2}" r="4" fill="${C.verde}"/>${texto(x + alto * .8, y + alto / 2 + size * .36, txt, size, { peso: 500 })}`
 }
 function portada (movil) {
-  const w = movil ? 440 : 1000, h = movil ? 560 : 520, x = movil ? 26 : 48
-  const cara = movil ? retrato(92, 128, 330) : retrato(548, 42, 478)
-  const tit = movil ? titular(x, 480, D.titular, 36, 41) : titular(x, 398, D.titular, 74, 74)
+  const w = movil ? 440 : 1000, h = movil ? 366 : 412, x = movil ? 26 : 48
+  const puntos = movil ? onda(26, 142, 432, 112, 8) : onda(520, 24, 506, 200, 11)
+  const tit = movil ? titular(x, 294, D.titular, 36, 41) : titular(x, 284, D.titular, 83, 82)
   const nombre = D.nombre + '.'
   const cab = movil
     ? texto(x, 48, nombre, 20, { peso: 600 }) + texto(x, 75, D.oficio, 18, { color: C.ceniza })
     : texto(x, 72, nombre, 23, { peso: 600, ls: -.4 }) + texto(x, 102, D.oficio, 23, { color: C.ceniza, ls: -.4 })
   const vivo = movil ? pastilla(x, 92, D.enMarcha, 14, 34) : pastilla(x, 126, D.enMarcha, 16.5, 40)
-  const velo = movil ? '<rect y="330" width="440" height="230" fill="url(#velo)"/>' : ''
   return doc({
     w, h, titulo: `${D.nombre}. ${D.oficio}`, desc: `${D.titular.join(' ')}. ${D.enMarcha}.`,
-    defs: cara.defs + tit.defs + `<linearGradient id="velo" x2="0" y2="1"><stop stop-color="${C.sala}" stop-opacity="0"/><stop offset=".5" stop-color="${C.sala}" stop-opacity=".92"/></linearGradient>`,
-    css: cara.css + tit.css + PUNTO,
-    cuerpo: `<rect width="${w}" height="${h}" fill="url(#rejilla)"/>${cara.svg}${velo}${entra(cab, .1)}${entra(vivo, .25)}${tit.svg}`
+    defs: puntos.defs + tit.defs,
+    css: puntos.css + tit.css + PUNTO,
+    cuerpo: `<rect width="${w}" height="${h}" fill="url(#rejilla)"/>${puntos.svg}${entra(cab, .1)}${entra(vivo, .25)}${tit.svg}`
   })
 }
 
